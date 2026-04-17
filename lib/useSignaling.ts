@@ -19,6 +19,12 @@ export interface SignalingEvents {
 export function useSignaling(events: SignalingEvents) {
   const socketRef = useRef<Socket | null>(null);
   const isConnectedRef = useRef(false);
+  const joinedRoomIdRef = useRef<string | null>(null);
+  const eventsRef = useRef(events);
+
+  useEffect(() => {
+    eventsRef.current = events;
+  }, [events]);
 
   useEffect(() => {
     // Initialize socket connection
@@ -32,6 +38,11 @@ export function useSignaling(events: SignalingEvents) {
     socket.on('connect', () => {
       console.log('Socket connected:', socket.id);
       isConnectedRef.current = true;
+
+      // Re-join the last room on connect/reconnect to keep signaling/chat working.
+      if (joinedRoomIdRef.current) {
+        socket.emit('join-room', joinedRoomIdRef.current);
+      }
     });
 
     socket.on('disconnect', () => {
@@ -41,32 +52,32 @@ export function useSignaling(events: SignalingEvents) {
 
     socket.on('room-participants', (participants: string[]) => {
       console.log('Room participants:', participants);
-      events.onRoomParticipants?.(participants);
+      eventsRef.current.onRoomParticipants?.(participants);
     });
 
     socket.on('user-joined', (peerId: string) => {
       console.log('User joined:', peerId);
-      events.onUserJoined?.(peerId);
+      eventsRef.current.onUserJoined?.(peerId);
     });
 
     socket.on('user-left', (peerId: string) => {
       console.log('User left:', peerId);
-      events.onUserLeft?.(peerId);
+      eventsRef.current.onUserLeft?.(peerId);
     });
 
     socket.on('offer', (data: { offer: RTCSessionDescriptionInit; from: string }) => {
       console.log('Received offer from:', data.from);
-      events.onOffer?.(data);
+      eventsRef.current.onOffer?.(data);
     });
 
     socket.on('answer', (data: { answer: RTCSessionDescriptionInit; from: string }) => {
       console.log('Received answer from:', data.from);
-      events.onAnswer?.(data);
+      eventsRef.current.onAnswer?.(data);
     });
 
     socket.on('ice-candidate', (data: { candidate: RTCIceCandidate; from: string }) => {
       console.log('Received ICE candidate from:', data.from);
-      events.onIceCandidate?.(data);
+      eventsRef.current.onIceCandidate?.(data);
     });
 
     socket.on('chat-message', (data: {
@@ -76,7 +87,7 @@ export function useSignaling(events: SignalingEvents) {
       timestamp: string;
     }) => {
       console.log('Received chat message:', data);
-      events.onChatMessage?.(data);
+      eventsRef.current.onChatMessage?.(data);
     });
 
     socketRef.current = socket;
@@ -87,6 +98,8 @@ export function useSignaling(events: SignalingEvents) {
   }, []);
 
   const joinRoom = useCallback((roomId: string) => {
+    joinedRoomIdRef.current = roomId;
+
     if (socketRef.current && isConnectedRef.current) {
       socketRef.current.emit('join-room', roomId);
     }
@@ -132,6 +145,7 @@ export function useSignaling(events: SignalingEvents) {
     if (socketRef.current) {
       socketRef.current.disconnect();
     }
+    joinedRoomIdRef.current = null;
   }, []);
 
   return {
